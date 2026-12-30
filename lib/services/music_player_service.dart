@@ -2398,9 +2398,14 @@ class MusicPlayerHandler extends BaseAudioHandler
       (item) => item.extras?['autoplay'] == true && !identical(item, current),
       max(0, at + 1),
     );
+    var priorityEnd = at + 1;
+    while (priorityEnd < original.length &&
+        original[priorityEnd].extras?['svaraPlayNext'] == true) {
+      priorityEnd++;
+    }
     original.insertAll(
       playNext && at >= 0
-          ? at + 1
+          ? priorityEnd
           : firstAutoplay >= 0
           ? firstAutoplay
           : original.length,
@@ -2957,6 +2962,23 @@ class MusicPlayerHandler extends BaseAudioHandler
     startPosition: position,
   );
 
+  // Priority entries remain ahead of the scheduled queue, in insertion order.
+  int _playNextInsertIndex() {
+    var at = (_index + 1).clamp(0, _queueItems.length);
+    while (at < _queueItems.length &&
+        _queueItems[at].extras?['svaraPlayNext'] == true) {
+      at++;
+    }
+    return at;
+  }
+
+  MediaItem _queuedEntry(PlayableMedia media, bool playNext) {
+    final item = _toMediaItem(media);
+    return playNext
+        ? item.copyWith(extras: {...?item.extras, 'svaraPlayNext': true})
+        : item;
+  }
+
   Future<void> enqueue(PlayableMedia item, {bool playNext = false}) async {
     if (_pendingQueue != null && !await _ensureQueue()) return;
     if (_media.isEmpty || _index < 0) {
@@ -2965,10 +2987,10 @@ class MusicPlayerHandler extends BaseAudioHandler
     }
     _withoutQueuedDuplicates([item]);
     final insertAt = playNext
-        ? (_index + 1).clamp(0, _media.length)
+        ? _playNextInsertIndex()
         : _autoplay.manualInsertIndex;
     _media.insert(insertAt, item);
-    final queueItem = _toMediaItem(item);
+    final queueItem = _queuedEntry(item, playNext);
     _queueItems.insert(insertAt, queueItem);
     _rememberEnqueued([queueItem], playNext: playNext);
     _markSessionQueueChanged();
@@ -3003,9 +3025,9 @@ class MusicPlayerHandler extends BaseAudioHandler
     final added = _withoutQueuedDuplicates(items);
     if (added.isNotEmpty) {
       final at = playNext
-          ? (_index + 1).clamp(0, _media.length)
+          ? _playNextInsertIndex()
           : _autoplay.manualInsertIndex;
-      final queued = [for (final item in added) _toMediaItem(item)];
+      final queued = [for (final item in added) _queuedEntry(item, playNext)];
       _media.insertAll(at, added);
       _queueItems.insertAll(at, queued);
       final delta = added.length;
